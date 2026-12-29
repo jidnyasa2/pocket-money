@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Money</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #2e7d5b; color: #333; }
+  .app { max-width: 420px; margin: auto; min-height: 100vh; background: #f4f6f5; padding-bottom: 90px; }
+  header { background: #2e7d5b; color: white; text-align: center; padding: 18px; }
+  header h1 { margin: 6px 0 0; }
+  .tabs { display: flex; background: white; }
+  .tabs button { flex: 1; border: none; background: none; padding: 12px; cursor: pointer; }
+  .tabs .active { color: #2e7d5b; font-weight: bold; border-bottom: 3px solid #2e7d5b; }
+  .card { background: white; margin: 12px; padding: 14px; border-radius: 14px; box-shadow: 0 2px 8px #0002; }
+  #donut { width: 200px; height: 200px; border-radius: 50%; margin: auto; display: flex; align-items: center; justify-content: center; }
+  #center { width: 130px; height: 130px; border-radius: 50%; background: white; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: bold; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #eee; }
+  .row span:nth-child(2) { flex: 1; }
+  .dot { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .del { border: none; background: #fcebeb; color: #a32d2d; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  #add { position: fixed; bottom: 20px; right: max(20px, calc(50% - 190px)); width: 60px; height: 60px; border-radius: 50%; border: none; background: #f5b400; color: white; font-size: 32px; cursor: pointer; }
+  #form { display: none; }
+  #form.open { display: block; }
+  input, select, #form button { width: 100%; padding: 12px; margin: 6px 0; border: 1px solid #ccc; border-radius: 10px; font-size: 16px; }
+  #form button { background: #2e7d5b; color: white; border: none; }
+  .nav { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; text-align: center; }
+.nav button { width: 40px; height: 40px; border: none; border-radius: 50%; background: white; font-size: 22px; cursor: pointer; }
+.nav input { width: auto; padding: 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>Total spent<h1 id="total"></h1></header>
+  <div class="tabs">
+    <button data-p="day">Day</button>
+    <button data-p="week">Week</button>
+    <button data-p="month" class="active">Month</button>
+  </div>
+
+  <div class="nav">
+  <button type="button" id="prev">‹</button>
+  <div><b id="label"></b><br><input type="date" id="pick"></div>
+  <button type="button" id="next">›</button>
+  </div>
+
+  <form id="form" class="card">
+    <input type="number" id="amount" placeholder="Amount (₹)" min="1" required>
+    <select id="category">
+      <option>Food</option><option>Travel</option><option>Study</option><option>Fun</option>
+    </select>
+    <input type="date" id="date" required>
+    <button>Save</button>
+  </form>
+
+  <div class="card"><div id="donut"><div id="center"></div></div></div>
+  <div class="card" id="cats"></div>
+  <div class="card"><b>History</b><div id="history"></div></div>
+</div>
+<button id="add">+</button>
+
+<script>
+const styles = { Food: ['#4caf50', '🍔'], Travel: ['#2196f3', '🚌'], Study: ['#9c27b0', '📚'], Fun: ['#e91e63', '🎉'] };
+let period = 'month';
+const $ = id => document.getElementById(id);
+const load = () => JSON.parse(localStorage.getItem('expenses') || '[]');
+const save = d => localStorage.setItem('expenses', JSON.stringify(d));
+const day = d => d.toLocaleDateString('en-CA');
+
+let pick = new Date();
+
+function range() {
+  const start = new Date(pick);
+  let end = new Date(pick);
+  if (period === 'week') {
+    start.setDate(start.getDate() - (start.getDay() + 6) % 7);
+    end = new Date(start);
+    end.setDate(end.getDate() + 6);
+  }
+  if (period === 'month') {
+    start.setDate(1);
+    end.setMonth(end.getMonth() + 1, 0);
+  }
+  return [day(start), day(end)];
+}
+
+function inPeriod(date) {
+  const [a, b] = range();
+  return date >= a && date <= b;
+}
+
+function showLabel() {
+  const [a, b] = range();
+  $('label').textContent = a === b ? a : a + ' to ' + b;
+  $('pick').value = day(pick);
+}
+
+function move(step) {
+  if (period === 'day') pick.setDate(pick.getDate() + step);
+  if (period === 'week') pick.setDate(pick.getDate() + 7 * step);
+  if (period === 'month') {
+    pick.setDate(1);
+    pick.setMonth(pick.getMonth() + step);
+  }
+  render();
+}
+
+$('prev').onclick = () => move(-1);
+$('next').onclick = () => move(1);
+$('pick').onchange = () => {
+  if ($('pick').value) {
+    pick = new Date($('pick').value + 'T00:00');
+    render();
+  }
+};
+
+function sumBy(list) {
+  const s = {};
+  list.forEach(x => s[x.category] = (s[x.category] || 0) + x.amount);
+  return s;
+}
+
+function render() {
+  showLabel();
+  const data = load();
+  const sums = sumBy(data.filter(x => inPeriod(x.date)));
+  const total = Object.values(sums).reduce((a, b) => a + b, 0);
+  $('total').textContent = '₹' + total;
+  $('center').textContent = '₹' + total;
+
+  let start = 0, parts = [], rows = '';
+  for (const c in sums) {
+    const [color, icon] = styles[c];
+    const pct = sums[c] / total * 100;
+    parts.push(`${color} ${start}% ${start + pct}%`);
+    start += pct;
+    rows += `<div class="row"><span class="dot" style="background:${color}">${icon}</span><span>${c}</span><span>${Math.round(pct)}%</span><b>₹${sums[c]}</b></div>`;
+  }
+  $('donut').style.background = total ? `conic-gradient(${parts.join(',')})` : '#ddd';
+  $('cats').innerHTML = rows || 'No expenses in this period';
+
+  $('history').innerHTML = '';
+  [...new Set(data.map(x => x.date).filter(inPeriod))].sort().reverse().forEach(d => {
+    $('history').insertAdjacentHTML('beforeend', `<p><b>${d}</b></p>`);
+    const s = sumBy(data.filter(x => x.date === d));
+    for (const c in s) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = `<span>${styles[c][1]}</span><span>${c}</span><b>₹${s[c]}</b>`;
+      const del = document.createElement('button');
+      del.className = 'del';
+      del.textContent = 'Delete';
+      del.onclick = () => {
+        save(load().filter(x => !(x.date === d && x.category === c)));
+        render();
+      };
+      row.appendChild(del);
+      $('history').appendChild(row);
+    }
+  });
+}
+
+document.querySelectorAll('.tabs button').forEach(btn => {
+  btn.onclick = () => {
+    period = btn.dataset.p;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    render();
+  };
+});
+
+$('add').onclick = () => {
+  $('form').classList.toggle('open');
+  window.scrollTo(0, 0);
+};
+
+$('date').value = day(new Date());
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const data = load();
+  data.push({ amount: Number($('amount').value), category: $('category').value, date: $('date').value });
+  save(data);
+  $('amount').value = '';
+  $('form').classList.remove('open');
+  render();
+};
+
+render();
+</script>
+</body>
+</html>
